@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>SLITHER // Neon Multiplayer Arena</title>
+    <link rel="stylesheet" href="/src/client/style.css" />
+  </head>
+  <body>
+    <canvas id="game-canvas" aria-label="Slither.io game arena"></canvas>
+
+    <!-- In-game HUD -->
+    <div id="hud" class="hud hidden" aria-live="polite">
+      <div class="hud-top-left">
+        <div class="stat-pill">
+          <span class="stat-label">Length</span>
+          <strong id="hud-length">250</strong>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Rank</span>
+          <strong id="hud-rank">- / -</strong>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Elims</span>
+          <strong id="hud-kills">0</strong>
+        </div>
+      </div>
+
+      <aside class="leaderboard" aria-label="Leaderboard">
+        <div class="leaderboard-header">
+          <span>Leaderboard</span>
+          <span id="hud-online" class="online-badge">0 online</span>
+        </div>
+        <ol id="leaderboard-list"></ol>
+      </aside>
+
+      <div class="hud-bottom-left">
+        <div class="controls-hint">
+          <span>Move mouse to steer</span>
+          <span class="dot">•</span>
+          <span>Hold <kbd>Click</kbd> or <kbd>Space</kbd> to boost</span>
+        </div>
+        <div id="hud-ping" class="ping-badge">-- ms</div>
+      </div>
+    </div>
+
+    <!-- Lobby Modal -->
+    <dialog id="lobby-dialog" class="game-dialog" closedby="none" aria-labelledby="lobby-title">
+      <div class="dialog-card">
+        <div class="brand">
+          <h1 id="lobby-title" class="logo">SLITHER<span>.IO</span></h1>
+          <p class="subtitle">Real-Time Multiplayer Arena</p>
+        </div>
+
+        <div id="connection-status" class="status-pill connecting">
+          <span class="status-dot"></span>
+          <span id="connection-text">Connecting to arena…</span>
+        </div>
+
+        <form id="lobby-form" class="lobby-form">
+          <label class="field">
+            <span>Nickname</span>
+            <input
+              id="nickname-input"
+              type="text"
+              maxlength="18"
+              placeholder="Enter nickname..."
+              autocomplete="nickname"
+              autofocus
+            />
+          </label>
+
+          <div class="field">
+            <span>Choose Skin</span>
+            <div id="skin-grid" class="skin-grid" role="radiogroup" aria-label="Snake skin"></div>
+          </div>
+
+          <button id="play-btn" type="submit" class="primary-btn" disabled>
+            Play Now
+          </button>
+        </form>
+
+        <p class="dialog-footer-tip">
+          Steer with cursor • Hold Click / Space to boost • Cut off rivals to steal their mass
+        </p>
+      </div>
+    </dialog>
+
+    <!-- Game Over Modal -->
+    <dialog id="gameover-dialog" class="game-dialog" closedby="none" aria-labelledby="gameover-title">
+      <div class="dialog-card gameover-card">
+        <h1 id="gameover-title" class="gameover-heading">ELIMINATED</h1>
+        <p id="gameover-reason" class="gameover-reason">Eliminated by Arena Wall</p>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-box-label">Final Length</span>
+            <strong id="go-length">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-box-label">Best Rank</span>
+            <strong id="go-rank">#1</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-box-label">Eliminations</span>
+            <strong id="go-kills">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-box-label">Survived</span>
+            <strong id="go-time">0s</strong>
+          </div>
+        </div>
+
+        <div class="gameover-actions">
+          <button id="respawn-btn" type="button" class="primary-btn" autofocus>
+            Play Again
+          </button>
+          <button id="change-skin-btn" type="button" class="secondary-btn">
+            Change Skin / Name
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>
