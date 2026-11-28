@@ -24,7 +24,17 @@
           <span class="stat-label">Elims</span>
           <strong id="hud-kills">0</strong>
         </div>
+        <div class="stat-pill">
+          <span class="stat-label">Zone</span>
+          <strong id="hud-zone">5:00</strong>
+        </div>
       </div>
+
+      <aside id="hud-ad" class="ad-card compact" aria-label="Advertisement"></aside>
+
+      <button id="nuke-btn" type="button" class="nuke-btn hidden" tabindex="-1">
+        <span aria-hidden="true">☢</span> NUKE
+      </button>
 
       <aside class="leaderboard" aria-label="Leaderboard">
         <div class="leaderboard-header">
@@ -57,6 +67,8 @@
           <span id="connection-text">Connecting to arena…</span>
         </div>
 
+        <aside id="lobby-ad" class="ad-card banner" aria-label="Advertisement"></aside>
+
         <form id="lobby-form" class="lobby-form">
           <label class="field">
             <span>Nickname</span>
@@ -88,7 +100,7 @@
 
     <!-- Game Over Modal -->
     <dialog id="gameover-dialog" class="game-dialog" closedby="none" aria-labelledby="gameover-title">
-      <div class="dialog-card gameover-card">
+      <div id="gameover-card" class="dialog-card gameover-card">
         <h1 id="gameover-title" class="gameover-heading">ELIMINATED</h1>
         <p id="gameover-reason" class="gameover-reason">Eliminated by Arena Wall</p>
 
@@ -110,6 +122,8 @@
             <strong id="go-time">0s</strong>
           </div>
         </div>
+
+        <aside id="gameover-ad" class="ad-card banner" aria-label="Advertisement"></aside>
 
         <div class="gameover-actions">
           <button id="respawn-btn" type="button" class="primary-btn" autofocus>

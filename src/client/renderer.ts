@@ -89,6 +89,9 @@ export class GameRenderer {
     // 2. Food pellets
     this.drawFoods(state.foods, now);
 
+    // 2b. Shrinking safe zone (tinted danger area outside + glowing edge)
+    this.drawZone(state.zoneRadius, now);
+
     // 3. Snakes (draw self last so your head is always on top)
     for (const snake of state.snakes) {
       if (snake.id !== state.selfId) {
@@ -106,7 +109,7 @@ export class GameRenderer {
 
     // 5. Screen-space minimap (only when playing or spectating live state)
     if (state.minimap.length > 0) {
-      this.drawMinimap(state.minimap, now);
+      this.drawMinimap(state.minimap, now, state.zoneRadius);
     }
 
     ctx.restore();
@@ -164,6 +167,32 @@ export class GameRenderer {
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.lineWidth = 3.5;
     ctx.strokeStyle = '#ff3b5c';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawZone(zoneRadius: number, now: number): void {
+    if (zoneRadius >= this.worldRadius - 1) return;
+    const ctx = this.ctx;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(this.camX - 6000, this.camY - 6000, 12000, 12000);
+    ctx.arc(0, 0, zoneRadius, 0, Math.PI * 2, true);
+    ctx.fillStyle = 'rgba(147, 51, 234, 0.2)';
+    ctx.fill('evenodd');
+
+    const pulse = 0.7 + Math.sin(now * 0.005) * 0.3;
+    ctx.beginPath();
+    ctx.arc(0, 0, zoneRadius, 0, Math.PI * 2);
+    ctx.lineWidth = 14;
+    ctx.strokeStyle = `rgba(168, 85, 247, ${0.3 * pulse})`;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, zoneRadius, 0, Math.PI * 2);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#c084fc';
     ctx.stroke();
     ctx.restore();
   }
@@ -304,7 +333,7 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  private drawMinimap(dots: MinimapDot[], now: number): void {
+  private drawMinimap(dots: MinimapDot[], now: number, zoneRadius: number): void {
     const ctx = this.ctx;
     const radius = 64;
     const margin = 20;
@@ -331,8 +360,17 @@ export class GameRenderer {
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Plot snakes
+    // Safe zone ring
     const innerR = radius - 7;
+    if (zoneRadius < this.worldRadius - 1) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR * (zoneRadius / this.worldRadius), 0, Math.PI * 2);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.9)';
+      ctx.stroke();
+    }
+
+    // Plot snakes
     for (const dot of dots) {
       const dx = cx + dot.x * innerR;
       const dy = cy + dot.y * innerR;

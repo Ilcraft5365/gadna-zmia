@@ -7,6 +7,10 @@ A real-time multiplayer **Slither.io** clone built with **TypeScript**, **Vite**
 - **Real-time multiplayer** over WebSockets (`/ws`) with viewport-culled snapshots (20 Hz) and client-side interpolation at display refresh rate.
 - **Smooth Slither.io physics**: circular arena (`radius = 4800`), arc-length path-sampled snake bodies, dynamic camera zoom, food magnetism, boost mass drain with trail pellets, and safe self-crossing.
 - **5 AI bot personalities** (`stupid`, `passive`, `defensive`, `aggressive`, `greedy`) with a 360° proximity radar and color-coded nameplates.
+- **Battle-royale zone**: a safe zone centered on the arena shrinks from `4800` to `500` over 5 minutes (draining mass outside it). Once it is final, respawns are disabled until one snake is left standing.
+- **Nuke**: reach **5 eliminations** to unlock a NUKE button that wipes out everyone (you get a Victory screen, others get Game Over) and starts a fresh round.
+- **Size slows you down**: speed falls from 100% to 60% as your snake grows, like the real Slither.io.
+- **Human-looking bot names** (`sarah_k`, `Mike92`, `xX_Tyler_Xx`, …) and **parody-brand ads** in the lobby, a small in-game corner, and the game-over screen.
 - **10 neon skins** selectable from an accessible native `<dialog>` lobby modal, plus a live Top 10 leaderboard, circular radar minimap, ping display, and game-over summary.
 
 ## Quick Start
@@ -39,6 +43,7 @@ The Node server serves the built `dist/` bundle and WebSocket endpoint on `PORT`
 | :--- | :--- |
 | **Steer** | Move mouse cursor or drag touch point |
 | **Boost** | Hold **Left Click**, **Space**, **W**, **Up Arrow**, or touch |
+| **Nuke** | Click the **NUKE** button (appears at 5 eliminations) |
 
 ## Nameplate Color Legend
 

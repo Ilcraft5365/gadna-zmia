@@ -8,6 +8,19 @@ export const BOOST_SPEED = 365; // px/s
 export const BASE_TURN_SPEED = 4.6; // rad/s
 export const MIN_TURN_SPEED = 2.4; // rad/s
 
+export const MIN_SPEED_FACTOR = 0.6; // speed multiplier for the biggest snakes
+export const MASS_FOR_MIN_SPEED = 900; // mass at which MIN_SPEED_FACTOR is reached
+
+export const NUKE_KILLS_REQUIRED = 5; // kills needed to unlock the nuke button
+
+export const ZONE_SHRINK_SECONDS = 300; // time for the zone to shrink from WORLD_RADIUS to ZONE_MIN_RADIUS
+export const ZONE_MIN_RADIUS = 500;
+export const ZONE_DRAIN_BASE = 6; // mass lost per second while outside the zone
+export const ZONE_DRAIN_PERCENT = 0.03; // extra fraction of current mass lost per second outside the zone
+export const ZONE_DEATH_MASS = 10; // snakes outside the zone die when mass falls to this
+export const FINAL_GRACE_SECONDS = 60; // after the zone is final, sudden death starts this many seconds later
+export const FINAL_DRAIN_PER_SEC = 3; // sudden death: mass every snake loses per second (guarantees a winner)
+
 export const INITIAL_MASS = 25;
 export const MIN_BOOST_MASS = 18;
 export const BOOST_MASS_LOSS_PER_SEC = 7.5;
@@ -51,27 +64,6 @@ export const FOOD_COLORS = [
   '#ff70a6',
 ];
 
-export const BOT_NAMES = [
-  'ViperX',
-  'Noodle',
-  'Slinky',
-  'Ouroboros',
-  'CobraKai',
-  'NeonFang',
-  'Wiggles',
-  'Hydra',
-  'Jormungandr',
-  'ByteSnake',
-  'Mamba',
-  'Sidewinder',
-  'PixelWorm',
-  'Zephyr',
-  'Basilisk',
-  'Krait',
-  'Pythonic',
-  'Quasar',
-];
-
 /** Visual & collision radius of a snake head/segment based on mass. */
 export function getSnakeRadius(mass: number): number {
   return Math.min(34, 12 + Math.pow(Math.max(0, mass - 10), 0.42) * 1.15);
@@ -91,6 +83,18 @@ export function getSegmentSpacing(radius: number): number {
 export function getTurnSpeed(mass: number): number {
   const factor = Math.min(1, Math.max(0, (mass - INITIAL_MASS) / 600));
   return BASE_TURN_SPEED - factor * (BASE_TURN_SPEED - MIN_TURN_SPEED);
+}
+
+/** Speed multiplier (1 → MIN_SPEED_FACTOR) that shrinks as the snake grows. */
+export function getSpeedMultiplier(mass: number): number {
+  const t = Math.min(1, Math.max(0, (mass - INITIAL_MASS) / (MASS_FOR_MIN_SPEED - INITIAL_MASS)));
+  return 1 - t * (1 - MIN_SPEED_FACTOR);
+}
+
+/** Current safe-zone radius after `elapsedSeconds` of the round. */
+export function getZoneRadius(elapsedSeconds: number): number {
+  const t = Math.min(1, Math.max(0, elapsedSeconds / ZONE_SHRINK_SECONDS));
+  return WORLD_RADIUS - t * (WORLD_RADIUS - ZONE_MIN_RADIUS);
 }
 
 /** Displayed score/length derived from mass. */

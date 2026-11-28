@@ -13,6 +13,7 @@ export interface NetworkCallbacks {
   onDisconnect: () => void;
   onWelcome: (id: string, worldRadius: number) => void;
   onDead: (summary: DeathSummary) => void;
+  onJoinDenied: () => void;
   onPing: (ms: number) => void;
 }
 
@@ -61,6 +62,8 @@ export class NetworkClient {
         this.lastStateTime = performance.now();
       } else if (msg.type === 'dead') {
         this.callbacks.onDead(msg.summary);
+      } else if (msg.type === 'join_denied') {
+        this.callbacks.onJoinDenied();
       } else if (msg.type === 'pong') {
         this.callbacks.onPing(Math.max(0, Math.round(performance.now() - msg.t)));
       }
@@ -83,6 +86,10 @@ export class NetworkClient {
 
   public sendJoin(name: string, skinId: string): void {
     this.send({ type: 'join', name, skinId });
+  }
+
+  public sendNuke(): void {
+    this.send({ type: 'nuke' });
   }
 
   public sendInput(angle: number, boosting: boolean): void {

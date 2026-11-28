@@ -32,6 +32,13 @@ Sent by the client up to ~30 times per second while alive.
 - `angle`: Desired heading in radians (`Math.atan2(dy, dx)` from screen center).
 - `boosting`: `true` while the player holds click, `Space`, `W`, `ArrowUp`, or touch.
 
+### `nuke`
+Requests a nuke. Ignored unless the snake is alive and has at least `NUKE_KILLS_REQUIRED` (`5`) kills.
+
+```json
+{ "type": "nuke" }
+```
+
 ### `ping`
 Latency probe sent every 2 seconds.
 
@@ -99,16 +106,22 @@ Broadcast at `SNAPSHOT_RATE` (`20 Hz`) with viewport-culled entities around the 
   "playerCount": 1,
   "totalSnakes": 22,
   "selfRank": 1,
-  "selfKills": 2
+  "selfKills": 2,
+  "zoneRadius": 3940.5,
+  "zoneSecondsLeft": 241,
+  "finalPhase": false
 }
 ```
 
 - `snakes[].points`: Flattened `[x0, y0, x1, y1, ...]` coordinates starting from the head (`index 0`).
 - `snakes[].botPersonality`: Present only on bot snakes (`"stupid" | "passive" | "defensive" | "aggressive" | "greedy"`); omitted for human players.
 - `minimap[].x` / `y`: Normalized arena coordinates in `[-1, 1]`.
+- `zoneRadius`: Current safe-zone radius (centered on `0,0`); snakes outside it lose mass.
+- `zoneSecondsLeft`: Seconds until the zone reaches its minimum (`0` once final).
+- `finalPhase`: `true` when the zone is at minimum; joins are rejected and bots no longer respawn until a winner emerges.
 
 ### `dead`
-Sent when the client's snake collides with the arena wall or another snake's body.
+Sent when the client's snake dies (another snake, the arena wall, the zone, or a nuke) or wins (nuke or last snake standing).
 
 ```json
 {
@@ -118,9 +131,21 @@ Sent when the client's snake collides with the arena wall or another snake's bod
     "survivalSeconds": 95,
     "kills": 3,
     "killedBy": "NeonFang",
-    "bestRank": 2
+    "bestRank": 2,
+    "cause": "snake",
+    "outcome": "defeat"
   }
 }
+```
+
+- `cause`: `"snake" | "wall" | "zone" | "nuke"`.
+- `outcome`: `"victory"` for the nuker or the last snake alive, otherwise `"defeat"`. Victories also carry `victoryReason` (`"nuke" | "last-survivor"`).
+
+### `join_denied`
+Reply to `join` while `finalPhase` is active (no respawns until a winner emerges).
+
+```json
+{ "type": "join_denied", "reason": "final-phase" }
 ```
 
 ### `pong`

@@ -3,24 +3,33 @@ import {
   BOOST_DROP_INTERVAL,
   BOOST_MASS_LOSS_PER_SEC,
   BOOST_SPEED,
-  BOT_NAMES,
   FOOD_COLORS,
   FOOD_MAGNET_RADIUS,
   INITIAL_MASS,
   MAX_FOOD_COUNT,
   MIN_BOOST_MASS,
+  NUKE_KILLS_REQUIRED,
   SKINS,
   TARGET_FOOD_COUNT,
   TARGET_SNAKE_COUNT,
   VIEWPORT_CULL_MARGIN,
   WORLD_RADIUS,
+  FINAL_DRAIN_PER_SEC,
+  FINAL_GRACE_SECONDS,
+  ZONE_DEATH_MASS,
+  ZONE_DRAIN_BASE,
+  ZONE_DRAIN_PERCENT,
+  ZONE_SHRINK_SECONDS,
   getSegmentSpacing,
   getSnakeRadius,
+  getSpeedMultiplier,
   getTargetSegmentCount,
   getTurnSpeed,
+  getZoneRadius,
   massToLength,
 } from '../shared/constants.js';
 import type {
+  DeathCause,
   DeathSummary,
   FoodSnapshot,
   LeaderboardEntry,
@@ -30,6 +39,7 @@ import type {
   SnakeSnapshot,
 } from '../shared/protocol.js';
 import { type BotPersonality, pickBotPersonality, updateBotSteering } from './bot.js';
+import { generateUniqueBotName } from './bot-names.js';
 
 export interface SnakeEntity {
   id: string;
@@ -105,6 +115,12 @@ export class GameWorld {
   private leaderboard: LeaderboardEntry[] = [];
   private minimap: MinimapDot[] = [];
 
+  /** Battle-royale round state: the clock starts when the first human joins. */
+  public roundActive = false;
+  public roundElapsed = 0;
+  public zoneRadius = WORLD_RADIUS;
+  public finalPhase = false;
+
   constructor() {
     this.replenishFood();
     this.maintainBotPopulation();
@@ -123,9 +139,10 @@ export class GameWorld {
       : SKINS[Math.floor(Math.random() * SKINS.length)].id;
 
     // Try a few random positions to avoid spawning directly on top of another snake
-    let spawn = randomInCircle(WORLD_RADIUS * 0.72);
+    const spawnRadius = Math.min(WORLD_RADIUS * 0.72, this.zoneRadius * 0.8);
+    let spawn = randomInCircle(spawnRadius);
     for (let attempt = 0; attempt < 12; attempt++) {
-      const candidate = randomInCircle(WORLD_RADIUS * 0.72);
+      const candidate = randomInCircle(spawnRadius);
       if (this.isSafeSpawn(candidate.x, candidate.y, 180)) {
         spawn = candidate;
         break;
@@ -177,7 +194,72 @@ export class GameWorld {
 
     this.recomputeBounds(snake);
     this.snakes.set(id, snake);
+    if (!isBot) this.roundActive = true;
     return snake;
+  }
+
+  /** Respawns/joins are disabled once the zone has reached its minimum size. */
+  public canJoin(): boolean {
+    return !this.finalPhase;
+  }
+
+  /** Kills every snake. Only a player with enough kills may nuke. Returns death events for humans. */
+  public nuke(id: string): DeathEvent[] | null {
+    const nuker = this.snakes.get(id);
+    if (!nuker || !nuker.alive || nuker.kills < NUKE_KILLS_REQUIRED) return null;
+
+    const events: DeathEvent[] = [];
+    for (const snake of this.snakes.values()) {
+      if (snake.isBot) continue;
+      const isNuker = snake.id === id;
+      events.push({
+        snakeId: snake.id,
+        x: snake.x,
+        y: snake.y,
+        summary: this.buildSummary(
+          snake,
+          isNuker ? 'Your nuke' : nuker.name,
+          'nuke',
+          isNuker ? 'victory' : 'defeat',
+          isNuker ? 'nuke' : undefined
+        ),
+      });
+    }
+
+    this.resetRound();
+    return events;
+  }
+
+  /** Wipes the arena and starts a fresh round (new bots, full-size zone). */
+  public resetRound(): void {
+    this.snakes.clear();
+    this.foods.clear();
+    this.roundActive = false;
+    this.roundElapsed = 0;
+    this.zoneRadius = WORLD_RADIUS;
+    this.finalPhase = false;
+    this.replenishFood();
+    this.maintainBotPopulation();
+    this.updateLeaderboardAndMinimap();
+  }
+
+  private buildSummary(
+    snake: SnakeEntity,
+    killedBy: string,
+    cause: DeathCause,
+    outcome: 'victory' | 'defeat',
+    victoryReason?: 'nuke' | 'last-survivor'
+  ): DeathSummary {
+    return {
+      finalLength: massToLength(snake.mass),
+      survivalSeconds: Math.max(1, Math.floor((Date.now() - snake.spawnTime) / 1000)),
+      kills: snake.kills,
+      killedBy,
+      bestRank: snake.bestRank,
+      cause,
+      outcome,
+      ...(victoryReason ? { victoryReason } : {}),
+    };
   }
 
   public removeSnake(id: string): void {
@@ -196,6 +278,13 @@ export class GameWorld {
   public step(dt: number): DeathEvent[] {
     this.tick++;
     const deaths: DeathEvent[] = [];
+
+    // 0. Advance the round clock & shrinking zone
+    if (this.roundActive) {
+      this.roundElapsed += dt;
+      this.zoneRadius = getZoneRadius(this.roundElapsed);
+      this.finalPhase = this.roundElapsed >= ZONE_SHRINK_SECONDS;
+    }
 
     // 1. Update AI bots
     for (const snake of this.snakes.values()) {
@@ -220,7 +309,8 @@ export class GameWorld {
         snake.angle = normalizeAngle(snake.angle + Math.sign(diff) * maxStep);
       }
 
-      const speed = snake.boosting ? BOOST_SPEED : BASE_SPEED;
+      const speed =
+        (snake.boosting ? BOOST_SPEED : BASE_SPEED) * getSpeedMultiplier(snake.mass);
       snake.x += Math.cos(snake.angle) * speed * dt;
       snake.y += Math.sin(snake.angle) * speed * dt;
 
@@ -276,7 +366,12 @@ export class GameWorld {
     }
 
     // 4. Collisions (arena wall + head vs other snakes' bodies)
-    const pendingDeaths: Array<{ snake: SnakeEntity; killer: SnakeEntity | null; reason: string }> = [];
+    const pendingDeaths: Array<{
+      snake: SnakeEntity;
+      killer: SnakeEntity | null;
+      reason: string;
+      cause: DeathCause;
+    }> = [];
 
     for (const snake of this.snakes.values()) {
       if (!snake.alive) continue;
@@ -285,8 +380,25 @@ export class GameWorld {
       // Arena boundary check
       const distFromCenter = Math.hypot(snake.x, snake.y);
       if (distFromCenter + radius > WORLD_RADIUS) {
-        pendingDeaths.push({ snake, killer: null, reason: 'Arena Wall' });
+        pendingDeaths.push({ snake, killer: null, reason: 'Arena Wall', cause: 'wall' });
         continue;
+      }
+
+      // Shrinking zone: drain mass while the head is outside, die when too small
+      let zoneDrain = 0;
+      if (distFromCenter > this.zoneRadius) {
+        zoneDrain += ZONE_DRAIN_BASE + snake.mass * ZONE_DRAIN_PERCENT;
+      }
+      // Sudden death: if nobody has won shortly after the zone is final, everyone slowly drains
+      if (this.finalPhase && this.roundElapsed > ZONE_SHRINK_SECONDS + FINAL_GRACE_SECONDS) {
+        zoneDrain += FINAL_DRAIN_PER_SEC;
+      }
+      if (zoneDrain > 0) {
+        snake.mass -= zoneDrain * dt;
+        if (snake.mass <= ZONE_DEATH_MASS) {
+          pendingDeaths.push({ snake, killer: null, reason: 'The Zone', cause: 'zone' });
+          continue;
+        }
       }
 
       // Head vs other snakes' segments
@@ -315,7 +427,7 @@ export class GameWorld {
           const dx = snake.x - seg.x;
           const dy = snake.y - seg.y;
           if (dx * dx + dy * dy <= hitDistSq) {
-            pendingDeaths.push({ snake, killer: other, reason: other.name });
+            pendingDeaths.push({ snake, killer: other, reason: other.name, cause: 'snake' });
             hit = true;
             break;
           }
@@ -325,7 +437,7 @@ export class GameWorld {
     }
 
     // 5. Process deaths & spawn loot trails
-    for (const { snake, killer, reason } of pendingDeaths) {
+    for (const { snake, killer, reason, cause } of pendingDeaths) {
       if (!snake.alive) continue;
       snake.alive = false;
 
@@ -339,13 +451,7 @@ export class GameWorld {
         snakeId: snake.id,
         x: snake.x,
         y: snake.y,
-        summary: {
-          finalLength: massToLength(snake.mass),
-          survivalSeconds: Math.max(1, Math.floor((Date.now() - snake.spawnTime) / 1000)),
-          kills: snake.kills,
-          killedBy: reason,
-          bestRank: snake.bestRank,
-        },
+        summary: this.buildSummary(snake, reason, cause, 'defeat'),
       });
 
       this.snakes.delete(snake.id);
@@ -353,10 +459,24 @@ export class GameWorld {
 
     // 6. Replenish ambient food & bot population
     this.replenishFood();
-    this.maintainBotPopulation();
+    if (!this.finalPhase) this.maintainBotPopulation();
 
     // 7. Recompute leaderboard & minimap
     this.updateLeaderboardAndMinimap();
+
+    // 8. Final phase: the last snake alive wins, then a fresh round starts
+    if (this.roundActive && this.finalPhase && this.snakes.size <= 1) {
+      const winner = this.snakes.values().next().value as SnakeEntity | undefined;
+      if (winner && !winner.isBot) {
+        deaths.push({
+          snakeId: winner.id,
+          x: winner.x,
+          y: winner.y,
+          summary: this.buildSummary(winner, '', 'snake', 'victory', 'last-survivor'),
+        });
+      }
+      this.resetRound();
+    }
 
     return deaths;
   }
@@ -462,6 +582,11 @@ export class GameWorld {
       totalSnakes: this.snakes.size,
       selfRank,
       selfKills: selfSnake ? selfSnake.kills : 0,
+      zoneRadius: round1(this.zoneRadius),
+      zoneSecondsLeft: this.roundActive
+        ? Math.max(0, Math.ceil(ZONE_SHRINK_SECONDS - this.roundElapsed))
+        : ZONE_SHRINK_SECONDS,
+      finalPhase: this.finalPhase,
     };
   }
 
@@ -618,9 +743,12 @@ export class GameWorld {
     const total = this.snakes.size;
     if (total < TARGET_SNAKE_COUNT) {
       const needed = TARGET_SNAKE_COUNT - total;
+      const takenNames = new Set<string>();
+      for (const existing of this.snakes.values()) takenNames.add(existing.name);
       for (let i = 0; i < needed; i++) {
         const botId = `bot_${this.nextBotId++}`;
-        const name = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
+        const name = generateUniqueBotName(takenNames);
+        takenNames.add(name);
         const skin = SKINS[Math.floor(Math.random() * SKINS.length)].id;
         // Vary initial bot mass slightly so the arena feels alive immediately
         const startMass = INITIAL_MASS + Math.floor(Math.random() * 45);

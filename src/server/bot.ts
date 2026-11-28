@@ -27,6 +27,9 @@ interface BotProfile {
   huntRange: number;
 }
 
+/** Hunt range used by all bots once the zone has reached its minimum size. */
+const FINAL_HUNT_RANGE = 1400;
+
 export const BOT_PROFILES: Record<BotPersonality, BotProfile> = {
   stupid: {
     weight: 25,
@@ -180,13 +183,18 @@ export function updateBotSteering(bot: SnakeEntity, world: GameWorld, dt: number
 
   const myRadius = getSnakeRadius(bot.mass);
 
-  // 1. Arena wall avoidance
+  // 1. Arena wall & shrinking-zone avoidance
   const distFromCenter = Math.hypot(bot.x, bot.y);
-  const wallMargin = profile.wallMargin + myRadius * 2;
-  if (distFromCenter > WORLD_RADIUS - wallMargin) {
+  const boundary = Math.min(WORLD_RADIUS, world.zoneRadius);
+  const wallMargin = Math.min(profile.wallMargin + myRadius * 2, boundary * 0.35);
+  if (distFromCenter > boundary - wallMargin) {
     const angleToCenter = Math.atan2(-bot.y, -bot.x);
     bot.targetAngle = normalizeAngle(angleToCenter + (Math.random() - 0.5) * 0.4);
-    bot.wantsBoost = false;
+    // Sprint back inside if already caught outside the zone
+    if (distFromCenter > world.zoneRadius && bot.mass > MIN_BOOST_MASS + 12) {
+      bot.botBoostTimer = 0.3;
+    }
+    bot.wantsBoost = bot.botBoostTimer > 0 && bot.mass > MIN_BOOST_MASS + 12;
     return;
   }
 
@@ -271,8 +279,10 @@ export function updateBotSteering(bot: SnakeEntity, world: GameWorld, dt: number
   }
 
   // 3. Aggressive intercept: cut across a nearby rival's projected path
-  if (profile.huntRange > 0 && bot.mass > MIN_BOOST_MASS + 18) {
-    const huntRangeSq = profile.huntRange * profile.huntRange;
+  // In the final phase every bot hunts, so a round can never stall without a winner
+  const huntRange = world.finalPhase ? Math.max(profile.huntRange, FINAL_HUNT_RANGE) : profile.huntRange;
+  if (huntRange > 0 && bot.mass > MIN_BOOST_MASS + 18) {
+    const huntRangeSq = huntRange * huntRange;
     let target: SnakeEntity | null = null;
     let targetDistSq = huntRangeSq;
 

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { SERVER_TICK_RATE, SNAPSHOT_RATE, WORLD_RADIUS } from '../shared/constants.js';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.js';
-import { GameWorld } from './world.js';
+import { type DeathEvent, GameWorld } from './world.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -96,6 +96,11 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'join') {
+      // No respawns once the zone has reached its minimum size
+      if (!world.canJoin()) {
+        send(ws, { type: 'join_denied', reason: 'final-phase' });
+        return;
+      }
       // Remove any stale snake for this client before spawning
       world.removeSnake(id);
       const snake = world.spawnSnake(id, msg.name, msg.skinId, false);
@@ -107,6 +112,12 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'input') {
       world.setPlayerInput(id, msg.angle, msg.boosting);
+      return;
+    }
+
+    if (msg.type === 'nuke') {
+      const events = world.nuke(id);
+      if (events) deliverDeaths(events);
     }
   });
 
@@ -121,6 +132,18 @@ wss.on('connection', (ws) => {
   });
 });
 
+function deliverDeaths(deaths: DeathEvent[]): void {
+  for (const death of deaths) {
+    const client = clients.get(death.snakeId);
+    if (client) {
+      client.lastX = death.x;
+      client.lastY = death.y;
+      client.inGame = false;
+      send(client.ws, { type: 'dead', summary: death.summary });
+    }
+  }
+}
+
 // Fixed-timestep simulation loop (30 Hz)
 const TICK_MS = 1000 / SERVER_TICK_RATE;
 const SNAPSHOT_MS = 1000 / SNAPSHOT_RATE;
@@ -131,17 +154,7 @@ setInterval(() => {
   const dt = Math.min(0.1, (now - lastTickTime) / 1000);
   lastTickTime = now;
 
-  const deaths = world.step(dt);
-
-  for (const death of deaths) {
-    const client = clients.get(death.snakeId);
-    if (client) {
-      client.lastX = death.x;
-      client.lastY = death.y;
-      client.inGame = false;
-      send(client.ws, { type: 'dead', summary: death.summary });
-    }
-  }
+  deliverDeaths(world.step(dt));
 }, TICK_MS);
 
 // Network snapshot broadcast loop (20 Hz)

@@ -28,6 +28,13 @@ flowchart LR
   - `getSnakeRadius(mass)` scales segment radius smoothly up to `34 px`.
   - `getTurnSpeed(mass)` scales turn speed from `4.6 rad/s` down to `2.4 rad/s` for giant snakes.
   - Boosting requires `mass > MIN_BOOST_MASS` (`18`), drains `7.5 mass/s`, and drops trail pellets every `0.22 s`.
+- **Size-Based Speed**: `getSpeedMultiplier(mass)` scales both `BASE_SPEED` and `BOOST_SPEED` linearly from `1.0` (starting mass) down to `MIN_SPEED_FACTOR` (`0.6`) at `MASS_FOR_MIN_SPEED` (`900`).
+- **Rounds & Shrinking Zone**:
+  - The round clock starts when the first human joins (`roundActive`). The safe zone (centered on `0,0`) shrinks linearly from `WORLD_RADIUS` to `ZONE_MIN_RADIUS` (`500`) over `ZONE_SHRINK_SECONDS` (`300`) via `getZoneRadius`.
+  - A snake whose head is outside the zone loses `ZONE_DRAIN_BASE + mass × ZONE_DRAIN_PERCENT` mass per second and dies (`cause: 'zone'`) at `ZONE_DEATH_MASS`. New snakes spawn inside the zone.
+  - Once the zone is at minimum (`finalPhase`), bots stop respawning, `join` is rejected (`join_denied`), all bots hunt (`FINAL_HUNT_RANGE`), and after `FINAL_GRACE_SECONDS` (`60`) every snake also drains `FINAL_DRAIN_PER_SEC` (`3`) mass/s (sudden death) so a winner is guaranteed.
+  - When one snake or none is left in the final phase, a human survivor gets a victory `dead` message and `GameWorld.resetRound()` starts a fresh round.
+- **Nuke**: `nuke` is accepted only from a living snake with `NUKE_KILLS_REQUIRED` (`5`) kills. It kills every human (nuker gets `outcome: 'victory'`, others `cause: 'nuke'`) and calls `resetRound()`.
 - **Food Magnetism & Loot**:
   - Ambient food is replenished up to `TARGET_FOOD_COUNT` (`1400`), capped at `MAX_FOOD_COUNT` (`2600`).
   - Pellets within `radius + FOOD_MAGNET_RADIUS` (`68 px`) are pulled toward the snake's head before being consumed.
@@ -44,9 +51,12 @@ flowchart LR
 - **Canvas 2D Renderer (`src/client/renderer.ts`)**:
   - Pre-renders a seamless hexagonal tile onto an offscreen canvas (`CanvasPattern`) for single-call background fills.
   - Dynamically zooms out as player mass increases (`targetZoom` down to `0.58`).
+  - Draws the safe zone as a purple tinted area outside a glowing ring (and a ring on the minimap) from `state.zoneRadius`.
   - Renders food pellets with sinusoidal pulsing, snakes tail-to-head with glossy highlights and boost auras, directional eyes, personality-colored nameplates, pulsing red arena border, and a circular radar minimap.
 - **Modals & HUD (`index.html`, `src/client/main.ts`, `src/client/style.css`)**:
   - Lobby and game-over overlays use native `<dialog>` elements opened via `showModal()` with `closedby="none"` and a `cancel` listener fallback so `Esc` cannot leave a player stranded without a snake.
+
+- **Ads (`src/client/ads.ts`)**: A fixed set of fictional parody-brand ads rendered with DOM `textContent` (no external requests) in the lobby, a small non-interactive HUD corner card (rotates every 20 s), and the game-over dialog. Every ad carries an "Ad" badge.
 
 ## Key Invariants
 

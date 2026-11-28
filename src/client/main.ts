@@ -1,5 +1,6 @@
-import { SKINS, massToLength } from '../shared/constants.js';
+import { NUKE_KILLS_REQUIRED, SKINS, massToLength } from '../shared/constants.js';
 import type { DeathSummary } from '../shared/protocol.js';
+import { pickAd, renderAd } from './ads.js';
 import { NetworkClient } from './network.js';
 import { GameRenderer } from './renderer.js';
 
@@ -11,6 +12,10 @@ const hudRank = document.getElementById('hud-rank') as HTMLElement;
 const hudKills = document.getElementById('hud-kills') as HTMLElement;
 const hudOnline = document.getElementById('hud-online') as HTMLElement;
 const hudPing = document.getElementById('hud-ping') as HTMLElement;
+const hudZone = document.getElementById('hud-zone') as HTMLElement;
+const nukeBtn = document.getElementById('nuke-btn') as HTMLButtonElement;
+const hudAd = document.getElementById('hud-ad') as HTMLElement;
+const lobbyAd = document.getElementById('lobby-ad') as HTMLElement;
 const leaderboardList = document.getElementById('leaderboard-list') as HTMLOListElement;
 
 const lobbyDialog = document.getElementById('lobby-dialog') as HTMLDialogElement;
@@ -22,6 +27,9 @@ const connectionStatus = document.getElementById('connection-status') as HTMLDiv
 const connectionText = document.getElementById('connection-text') as HTMLSpanElement;
 
 const gameoverDialog = document.getElementById('gameover-dialog') as HTMLDialogElement;
+const gameoverCard = document.getElementById('gameover-card') as HTMLDivElement;
+const gameoverTitle = document.getElementById('gameover-title') as HTMLElement;
+const gameoverAd = document.getElementById('gameover-ad') as HTMLElement;
 const gameoverReason = document.getElementById('gameover-reason') as HTMLParagraphElement;
 const goLength = document.getElementById('go-length') as HTMLElement;
 const goRank = document.getElementById('go-rank') as HTMLElement;
@@ -82,6 +90,8 @@ let targetAngle = 0;
 let pointerBoost = false;
 let keyBoost = false;
 let lastInputSentAt = 0;
+let finalPhase = false;
+let nukeSent = false;
 
 const renderer = new GameRenderer(canvas);
 
@@ -91,16 +101,59 @@ function formatDuration(sec: number): string {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
+function formatClock(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function refreshAd(el: HTMLElement): void {
+  renderAd(el, pickAd(el.dataset.adId));
+}
+
+function openLobby(): void {
+  refreshAd(lobbyAd);
+  if (!lobbyDialog.open) lobbyDialog.showModal();
+}
+
+/** Play buttons are disabled while offline and during the final zone (no respawns). */
+function updatePlayButtons(): void {
+  const canPlay = network.isConnected() && !finalPhase;
+  playBtn.disabled = !canPlay;
+  respawnBtn.disabled = !canPlay;
+  playBtn.textContent = finalPhase ? 'Final zone in progress…' : 'Play Now';
+  respawnBtn.textContent = finalPhase ? 'Final zone in progress…' : 'Play Again';
+}
+
+function describeOutcome(summary: DeathSummary): string {
+  if (summary.outcome === 'victory') {
+    return summary.victoryReason === 'nuke'
+      ? 'You nuked the arena — nobody else survived'
+      : 'Last snake standing!';
+  }
+  switch (summary.cause) {
+    case 'wall':
+      return 'You hit the arena boundary';
+    case 'zone':
+      return 'You were consumed by the zone';
+    case 'nuke':
+      return `${summary.killedBy} nuked the arena`;
+    default:
+      return `Eliminated by ${summary.killedBy}`;
+  }
+}
+
 function showGameOver(summary: DeathSummary): void {
   isPlaying = false;
   pointerBoost = false;
   keyBoost = false;
   hud.classList.add('hidden');
 
-  gameoverReason.textContent =
-    summary.killedBy === 'Arena Wall'
-      ? 'You hit the arena boundary'
-      : `Eliminated by ${summary.killedBy}`;
+  const victory = summary.outcome === 'victory';
+  gameoverCard.classList.toggle('is-victory', victory);
+  gameoverTitle.textContent = victory ? 'VICTORY' : 'ELIMINATED';
+  gameoverReason.textContent = describeOutcome(summary);
+  refreshAd(gameoverAd);
   goLength.textContent = String(summary.finalLength);
   goRank.textContent = `#${summary.bestRank}`;
   goKills.textContent = String(summary.kills);
@@ -114,17 +167,17 @@ const network = new NetworkClient({
   onConnect: () => {
     connectionStatus.className = 'status-pill connected';
     connectionText.textContent = 'Connected to arena';
-    playBtn.disabled = false;
+    updatePlayButtons();
   },
   onDisconnect: () => {
     connectionStatus.className = 'status-pill disconnected';
     connectionText.textContent = 'Reconnecting…';
-    playBtn.disabled = true;
+    updatePlayButtons();
     if (isPlaying) {
       isPlaying = false;
       hud.classList.add('hidden');
       if (!lobbyDialog.open && !gameoverDialog.open) {
-        lobbyDialog.showModal();
+        openLobby();
       }
     }
   },
@@ -134,13 +187,21 @@ const network = new NetworkClient({
   onDead: (summary) => {
     showGameOver(summary);
   },
+  onJoinDenied: () => {
+    // Final zone is in progress: no respawns until a winner emerges
+    isPlaying = false;
+    hud.classList.add('hidden');
+    finalPhase = true;
+    updatePlayButtons();
+    if (!lobbyDialog.open && !gameoverDialog.open) openLobby();
+  },
   onPing: (ms) => {
     hudPing.textContent = `${ms} ms`;
   },
 });
 
 function startGame(): void {
-  if (!network.isConnected()) return;
+  if (!network.isConnected() || finalPhase) return;
   const name = nicknameInput.value.trim() || 'Player';
   localStorage.setItem('slither_name', name);
   localStorage.setItem('slither_skin', selectedSkinId);
@@ -149,7 +210,9 @@ function startGame(): void {
   if (gameoverDialog.open) gameoverDialog.close();
 
   isPlaying = true;
+  nukeSent = false;
   hud.classList.remove('hidden');
+  refreshAd(hudAd);
   network.sendJoin(name, selectedSkinId);
 }
 
@@ -164,8 +227,26 @@ respawnBtn.addEventListener('click', () => {
 
 changeSkinBtn.addEventListener('click', () => {
   if (gameoverDialog.open) gameoverDialog.close();
-  if (!lobbyDialog.open) lobbyDialog.showModal();
+  if (!lobbyDialog.open) openLobby();
 });
+
+// Nuke: unlocked after NUKE_KILLS_REQUIRED eliminations. Ends the round for everyone.
+nukeBtn.addEventListener('pointerdown', (e) => {
+  e.stopPropagation(); // don't start boosting when pressing the button
+});
+
+nukeBtn.addEventListener('click', () => {
+  if (nukeSent) return;
+  nukeSent = true;
+  nukeBtn.classList.add('hidden');
+  nukeBtn.blur();
+  network.sendNuke();
+});
+
+// Rotate the small in-game corner ad
+window.setInterval(() => {
+  if (isPlaying) refreshAd(hudAd);
+}, 20000);
 
 // Input listeners (mouse, touch, keyboard)
 function updateAngleFromPointer(clientX: number, clientY: number): void {
@@ -242,6 +323,18 @@ function frame(now: number): void {
       hudKills.textContent = String(state.selfKills);
     }
 
+    nukeBtn.classList.toggle(
+      'hidden',
+      !(isPlaying && !nukeSent && state.selfId !== null && state.selfKills >= NUKE_KILLS_REQUIRED)
+    );
+
+    hudZone.textContent = state.finalPhase ? 'FINAL' : formatClock(state.zoneSecondsLeft);
+    hudZone.parentElement?.classList.toggle('zone-final', state.finalPhase);
+    if (state.finalPhase !== finalPhase) {
+      finalPhase = state.finalPhase;
+      updatePlayButtons();
+    }
+
     hudOnline.textContent = `${state.playerCount} ${state.playerCount === 1 ? 'player' : 'players'}`;
 
     leaderboardList.innerHTML = '';
@@ -269,6 +362,6 @@ function frame(now: number): void {
 }
 
 // Boot
-lobbyDialog.showModal();
+openLobby();
 network.connect();
 requestAnimationFrame(frame);
